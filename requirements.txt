@@ -1,0 +1,14 @@
+# Data Visualization Task (DS_001) — versions used, Python 3.12.3
+# scikit-learn is an oracle only in Week 9 (mylib.py never imports it)
+# and is required for Week 8 Task E; plotly is used only for the Week 6 bonus.
+matplotlib==3.11.2
+numpy==2.6.0
+pandas==3.1.2
+Pillow==13.0.0
+plotly==7.3.0
+reportlab==5.2.0
+scikit-learn==1.10.0
+scipy==1.18.1
+seaborn==0.13.2
+squarify==0.4.5
+statsmodels==0.15.0

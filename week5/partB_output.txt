@@ -1,0 +1,54 @@
+Week 5 Part B — five decisions, computed
+Mohammad Usman Ghani (DS_001). All data synthetic (CDB601220), fictional places.
+Data directory: resolved via $DV_DATA_DIR / ./data / ../../source/week5/assignments/data
+========================================================================
+B1 · THE SIZE RANGE (for Part D1)
+========================================================================
+Population spans 0.6M to 353.4M = 589x. n=60, missing=0.
+Chosen sizes=(lo, hi) = (24, 950) pt^2, mapped as
+  s(pop) = lo + (hi-lo) * (pop - 0.6) / (353.4 - 0.6)
+i.e. the AREA in points^2 (what ax.scatter's s= means) grows linearly with population above a declared floor; the radius therefore grows as the square root. That is area encoding, not radius encoding (contrast Case 1, s=pop**2).
+Smallest mark: 24 pt^2 = 5.5 pt diameter — still readable and clickable at 300 dpi; a purely proportional scale capped at 950 pt^2 would give the smallest country 1.6 pt^2 (1.4 pt across), effectively invisible.
+Largest mark: 950 pt^2 = 34.8 pt diameter — large enough to read as 'the giant' without covering its neighbours the way Case 1's 124,892 pt^2 bubble does.
+Implied DIAMETER ratio: sqrt(950/24) = 6.29x. Implied AREA ratio: 39.6x, against a true population ratio of 589x (honest diameter ratio 24.3x).
+Honest cost, declared: the floor compresses the ratio so small countries stay visible; the size legend therefore shows REAL values (1M, 10M, 50M, 353.4M) drawn through the same mapping, so a reader can still convert area back into people. Anyone needing exact ratios should read the labels/table, not the ink.
+
+========================================================================
+B2 · OVERPLOTTING (scatter_dense.csv, 9,000 points)
+========================================================================
+n=9000, missing=0. Ground truth: 731 points fall in the 1x1 box around the 800-point cluster centre (3.1, 3.0); the main cloud is centred near (0, 0). Declared parameters: alpha=0.08 (transparent panel), hexbin gridsize=30, KDE = scipy gaussian_kde, Scott bandwidth, 100x100 grid.
+[figure] partB_overplotting.png (300 dpi)
+Visibility verdicts: (a) opaque — cluster VISIBLE as a separate blob but its internal density is unreadable (every overlap is the same ink); (b) transparent alpha=0.08 — VISIBLE with gradation; (c) hexbin gridsize=30 — VISIBLE, quantified (histogram cell at the cluster centre holds 110 points vs a maximum cell of 110 in the main cloud); (d) KDE — VISIBLE as a secondary peak, smoothed by the bandwidth.
+Publish: the hexbin. It counts rather than estimates, the colourbar is in real points, and gridsize=30 is declared. Transparency is the fallback if individual points must remain identifiable; opaque is not a neutral default, it is a decision to hide density.
+
+========================================================================
+B3 · SCALING AND DIMENSION REDUCTION
+========================================================================
+gdp_pc: min $283, median $2,366, max $120,219 (Aldonia, 9.2x the second largest). What each scaling does to that axis:
+  min-max          range [0.000, 1.000], median 0.017, IQR [0.010, 0.038] (width 0.028), share below 0.10 of the axis span: 97%
+  z-score          range [-0.362, 7.501], median -0.225, IQR [-0.281, -0.061] (width 0.220), share below 0.10 of the axis span: 97%
+  percentile rank  range [0.017, 1.000], median 0.508, IQR [0.263, 0.754] (width 0.492), share below 0.10 of the axis span: 10%
+Reading: min-max crushes 58/60 countries below 0.10 (median 0.017) — one outlier rents the axis. Z-score keeps relative gaps but Aldonia sits at z=+7.50 while the middle half spans only 0.22 z-units. Percentile rank spreads countries evenly (IQR width 0.49) and is outlier-immune, at the cost of throwing away gap sizes: $283→$1,500 and $10,000→$120,219 become similar steps. Part D2 therefore uses rank, declared on the figure.
+PCA on the five standardised columns: explained variance PC1=67.5%, PC2=16.2%, PC3=7.7%, PC4=6.5%, PC5=2.2%.
+First two components together: 83.7%. A two-axis picture of this dataset is therefore missing 16.3% of the variance — usable as a map, not as a summary. (Caveat: standardising raw gdp_pc lets Aldonia dominate PC2; log GDP would change the loadings, which is itself a scaling decision.)
+PC1 loadings: gdp_pc +0.32, healthcare_access +0.51, urban_pct +0.46, median_age +0.45, cases_per_100k -0.47
+PC2 loadings: gdp_pc +0.87, healthcare_access -0.25, urban_pct -0.07, median_age -0.40, cases_per_100k -0.13
+
+========================================================================
+B4 · PROJECT BEFORE YOU MEASURE
+========================================================================
+24 districts; spherical total 1,026,075 km2. Four northernmost by mean latitude: D21, D22, D19, D24.
+Their share of total area: spherical (correct) 10.51% vs raw-degree shoelace 11.08% — degree arithmetic overstates the north by +0.57 percentage points, because a degree of longitude shrinks towards the pole while the shoelace formula pretends it does not.
+Most distorted single district: D04 (mean lat 26.1N): true share 9.32% vs degree share 8.98% (-0.35 pp). Southern districts are understated, northern overstated, monotonically with latitude.
+Mercator area inflation sec(latitude): 1.112x at the southern edge (25.9N) rising to 1.221x at the northern edge (35.0N) — the north is inflated 9.8% more than the south.
+Why slide 34 insists on equal-area for a choropleth, in one sentence: on a choropleth the coloured AREA is the encoding channel, so a projection that inflates northern districts by an extra ~10% is not distorting the background, it is falsifying the data ink itself.
+
+========================================================================
+B5 · SMALL-AREA STABILITY (smallarea_cases.csv)
+========================================================================
+n=40 units, missing=0; pooled rate 8.72 per 100,000 (259 cases / 2,970,500 people). Every unit shares one true rate by construction.
+Units outside the 95% Poisson funnel limits: 1 of 40: U32 (40.9 per 100,000, limit 21.1, 9 cases in 22,000 people)
+For U32 the expected count at the pooled rate is 1.92 cases; P(>= 9 cases) = 0.0002 under Poisson noise. With 40 units scanned, ~2 are expected outside 95% limits by chance alone; finding exactly 1 is consistent with pure noise plus one unit worth investigating.
+What it tells you about the Case 6 map: the ranking is mostly a ranking of denominators. The funnel, not the league table, is the honest picture — and U32 gets flagged for investigation and aggregation, not headlined as a 4.7x hotspot.
+Minimum population to distinguish 9 from 18 per 100,000: by the funnel criterion (upper 95% limit around 9 falls below 18) you need an expected count above 3.84 cases, i.e. population > 42,684. By the stricter criterion that the two 95% intervals do not overlap at all, expected count > 22.4, i.e. population > 248,783. U32's 22,000 people meet neither — its rate cannot distinguish 9 from 18, let alone prove 40.9.
+[figure] partB_funnel.png (300 dpi)

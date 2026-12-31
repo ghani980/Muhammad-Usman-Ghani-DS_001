@@ -1,0 +1,9 @@
+panel,principle,true_groups,reader_name,perceived_groups,match_yes_no,reader_words_verbatim,notes
+proximity,proximity,4,,,,,
+similarity,similarity,4,,,,,
+enclosure,enclosure,4,,,,,
+continuity,continuity,2,,,,,
+closure,closure,2,,,,,
+connection,connection,24,,,,,
+connection_with_lines,connection (fight test),24,,,,,also record HOW they grouped: by line / by colour / by closeness
+connection_without_lines,connection (fight test),24,,,,,also record HOW they grouped: by line / by colour / by closeness

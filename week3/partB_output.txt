@@ -1,0 +1,48 @@
+Week 3 Part B — Lie Factor audit (Mohammad Usman Ghani, DS_001)
+LF = graphic effect / data effect, effect = (final-initial)/initial. Honest = 1.0; Tufte accepts 0.95-1.05.
+All data synthetic, generated for CDB601220.
+
+Q1. Table (vizlib.lie_factor called per graphic, with its ink_dimension)
+ID Subject                            Data eff Graphic eff      LF  Verdict
+A  Corporate tax rate                   +0.067      +5.000   75.00  exaggerates 75.00x
+    working: data (32-30)/30 = +0.067; ink (24/4)^1 - 1 = +5.000 [mm, ink_dimension=1]; LF = +5.000/+0.067 = 75.00
+    encoding: Bars drawn from a 29.6% baseline, so only the tips are visible
+B  Federal health budget (Rs bn)        +0.500      +1.250    2.50  exaggerates 2.50x
+    working: data (60-40)/40 = +0.500; ink (1.5/1)^2 - 1 = +1.250 [x scale, ink_dimension=2]; LF = +1.250/+0.500 = 2.50
+    encoding: A coin icon scaled 1.5x in BOTH height and width
+C  Export earnings ($ bn)               +0.200      +0.200    1.00  honest
+    working: data (30-25)/25 = +0.200; ink (6/5)^1 - 1 = +0.200 [cm, ink_dimension=1]; LF = +0.200/+0.200 = 1.00
+    encoding: Bars from zero: 5.0 cm then 6.0 cm
+D  Air-pollution index                  +0.500      +0.125    0.25  understates (0.25)
+    working: data (150-100)/100 = +0.500; ink (9/8)^1 - 1 = +0.125 [cm, ink_dimension=1]; LF = +0.125/+0.500 = 0.25
+    encoding: Bars drawn 8.0 cm then 9.0 cm tall
+E  City population (millions)           +3.000     +15.000    5.00  exaggerates 5.00x
+    working: data (8-2)/2 = +3.000; ink (4/1)^2 - 1 = +15.000 [x radius, ink_dimension=2]; LF = +15.000/+3.000 = 5.00
+    encoding: A bubble whose RADIUS was set proportional to the value
+
+Q2. Exactly one is honest: C (export earnings, LF = 1.00) — bars from zero, 5.0 cm -> 6.0 cm for a 20% rise, so length is proportional to value.
+What the other four do wrong, in ink terms:
+  A (LF 75.00): bars drawn from a 29.6% baseline, so only the tips show. A 6.7% data rise becomes a 500% rise in visible bar length (4 mm -> 24 mm). The ink encodes distance from an arbitrary baseline, not the value.
+  B (LF 2.50): a coin icon scaled 1.5x in BOTH height and width for a 50% budget rise. The eye reads area, which grows 1.5^2 = 2.25x (+125% graphic effect vs +50% data). Length was scaled; area is what is seen.
+  D (LF 0.25): bars 8.0 cm -> 9.0 cm for a 50% rise in the index. Ink grows only 12.5%, so the graphic understates the change fourfold — the bar lengths are simply not proportional to the values.
+  E (LF 5.00): bubble RADIUS set proportional to population (1x -> 4x radius for 2m -> 8m). Area therefore grows 16x (+1500% graphic effect vs +300% data). Radius must scale with sqrt(value) if area is to encode value.
+
+Q3. ink_dimension=2 is needed for B and E — the two area encodings (scaled icon; bubble radius). Leaving it at 1 treats the measured linear scale as if it were the ink, so B and E both falsely compute LF = 1.00 'honest': the squaring that the reader's eye actually performs is omitted, and the two worst area distortions pass the audit undetected.
+    check B: ink_dimension=1 gives LF 1.00 (wrong); ink_dimension=2 gives LF 2.50 (correct).
+    check E: ink_dimension=1 gives LF 1.00 (wrong); ink_dimension=2 gives LF 5.00 (correct).
+
+Q4. D has LF 0.25 (< 1): it understates. That is still distortion because the reader's perceived effect (+12.5%) is a quarter of the real effect (+50%); honesty is proportionality, not merely 'not exaggerating'. Understatement benefits whoever wants the change to look small — here, anyone responsible for air quality (or arguing against spending on it): a 50% worsening of the pollution index is made to look like a minor drift, dampening alarm, scrutiny and remedial pressure. The symmetry test applies: shrinking an inconvenient rise is an edit, exactly as inflating a convenient one is.
+
+Q5. Chart F (Part A case 7, dual axis) has NO Lie Factor — it cannot be computed.
+The formula assumes one quantity encoded by one ink scale against one baseline, so 'effect shown in the graphic' is a single measurable ratio. A dual-axis chart has two incommensurable scales: the vertical gap/crossing between the lines is not ink encoding any data value, it is wherever the two chosen axis ranges (revenue 50-80, cost 40-56) happen to place them. Rescale either axis and the 'effect' (who is on top, when they cross) changes arbitrarily while the data do not — so the numerator of the Lie Factor is undefined, not merely hard to measure. That arbitrariness is precisely why the course rule is 'never a dual-axis chart'.
+What the data actually show (both series PKR millions, one unit):
+month  revenue_pkr_m  cost_pkr_m  profit
+  Jan             52          44       8
+  Feb             58          46      12
+  Mar             61          47      14
+  Apr             66          49      17
+  May             71          51      20
+  Jun             78          53      25
+Revenue exceeds cost in every month; profit rises from 8 to 25 PKR m (Jan 52 vs 44; Jun 78 vs 53). ShaheenGo never ran at a loss in this period; the May 'crossing' is an artefact of the two axis ranges.
+
+Sources: Tufte, The Visual Display of Quantitative Information (Lie Factor); vizlib.lie_factor (course toolkit); synthetic data generated for CDB601220.

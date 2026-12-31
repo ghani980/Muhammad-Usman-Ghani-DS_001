@@ -1,0 +1,6 @@
+# Week 9 (DS_001) — versions used, Python 3.12.3
+# scikit-learn is an oracle only (Tasks B6, D5, E2); mylib.py never imports it.
+numpy==2.6.0
+pandas==3.1.2
+matplotlib==3.11.2
+scikit-learn==1.10.0

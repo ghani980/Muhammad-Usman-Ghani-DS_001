@@ -1,0 +1,49 @@
+Part B — Smoothing, windows and panel shape (DS_001, Week 4)
+Synthetic CDB601220 course data; not a real business.
+Cleaned daily series: 2024-04-01 .. 2025-09-11, 529 calendar days, 13 missing (NaN breaks), mean 22,727 sessions/day, sd 6,799.
+Hourly audit before resampling: {'dtype_ok': True, 'monotonic': True, 'n_rows': 12384, 'n_duplicated': 0, 'n_missing': 312, 'missing_dates': ['2024-05-18 00:00:00', '2024-05-18 01:00:00', '2024-05-18 02:00:00', '2024-05-18 03:00:00', '2024-05-18 04:00:00', '2024-05-18 05:00:00', '2024-05-18 06:00:00', '2024-05-18 07:00:00', '2024-05-18 08:00:00', '2024-05-18 09:00:00', '2024-05-18 10:00:00', '2024-05-18 11:00:00'], 'span': ('2024-04-01 00:00:00', '2025-09-11 23:00:00'), 'partial_tail': False, 'tail_period': '2025-09-11', 'tail_count': 24}
+
+Q1. tslib.window_report() for windows 7, 28, 91 (centred means)
+ window    raw_sd  smoothed_sd  variation_removed_pct  periods_lost_each_end
+      7 6798.9492    4638.5100                   31.8                      3
+     28 6798.9492    4423.5892                   34.9                     14
+     91 6798.9492    4141.7378                   39.1                     45
+  window  7d: removes one week — cancels the day-of-week cycle exactly, because every window contains each weekday once; removes 31.8% of raw sd (6,799 -> 4,639); loses 3 periods at each end (centred; tslib uses min_periods=3).
+  window 28d: removes four weeks — also cancels the weekly cycle (28 is a multiple of 7) and additionally smooths week-to-week noise, at the cost of spreading events such as Black Friday over a month; removes 34.9% of raw sd (6,799 -> 4,424); loses 14 periods at each end (centred; tslib uses min_periods=14).
+  window 91d: removes a quarter (13 weeks) — cancels the weekly cycle and most within-quarter movement, leaving only the slow annual swing; turns are located very imprecisely; removes 39.1% of raw sd (6,799 -> 4,142); loses 45 periods at each end (centred; tslib uses min_periods=45).
+  Choice for Part D: 7 days. The cycle that drowns the trend is weekly (weekend days average ~28k vs ~21k on weekdays), and 7 is the shortest window that cancels it exactly. Going to 28 or 91 buys only 3–7 more points of variation removed while costing 14/45 days at each end and smearing the November peak across a month/quarter. The criterion is the cycle cancelled, not smoothness.
+
+Q2. Three smoothers at Black Friday, 2024-11-29 (raw 113,710 sessions; median of the surrounding fortnight ~24,600)
+  14-day centred mean   : 32,871
+  14-day centred median : 24,698
+  EWMA (span=14, causal): 37,518  (alpha = 2/(14+1) = 0.133; trailing by construction, so it also carries the spike forward into December)
+  Monitoring dashboard: the median (or a short trailing EWMA with the raw value beside it). The median is robust — one 113,710 day moves it to 24,698, essentially the fortnight median — so an alert threshold on the smoothed line is not tripped for a fortnight by a single known event; the spike itself is shown raw and annotated. Quarterly report: the centred mean, because a quarterly total/average must account for every session including Black Friday's; the median would silently delete real revenue-bearing traffic from the level. The mean's cost — spreading the spike over 14 days — is acceptable retrospectively and is declared by naming the window on the chart.
+
+Q3. seasonal_decompose(model='additive', period=7)
+  Note: seasonal_decompose needs a complete series, so the 13 missing days are linearly interpolated for this computation only (declared; the plotted series in Part D keeps the breaks). No other values are altered.
+  Weekly seasonal peak-to-trough amplitude: 7,334 sessions/day (Saturday/Sunday about +5,000, midweek about -2,200 to -2,300).
+  Largest residual: 2024-11-29 at +75,084 sessions — Black Friday, exactly the event worth investigating once trend and weekly cycle are removed. (Next largest in magnitude is the following day, 2024-11-30 at -13,516, the decomposition's echo of the spike.)
+  period=365 cannot be run honestly on this series: statsmodels refuses (x must have 2 complete cycles requires 730 observations. x only has 529 observation(s)). The series has 529 days = 1.45 annual cycles, short of the 2 complete cycles (730 days) decomposition requires.
+  In one sentence: with period=365 the annual swing (the rise into November and fall into April) would move out of trend/residual into the seasonal component — but on 1.45 cycles that annual 'seasonal' cannot be separated from trend growth, so the honest statement is that it is not yet estimable from this extract.
+
+Q4. tslib.lag_at_turn(series, window=31)
+  how='min': trailing turn 2024-05-16, centred turn 2024-05-01, lag 15 days, half-window 15 days.
+  how='max': trailing turn 2024-12-23, centred turn 2024-12-08, lag 15 days, half-window 15 days.
+  The lag equals the half-window exactly: a trailing mean is the centred mean relabelled 15 days later (same window contents, timestamped at the end instead of the centre), so this is arithmetic, not an empirical surprise. A live dashboard refreshing each morning MUST show the trailing mean — the centred value for today needs 15 days of future that do not exist yet — and its caption must say so, e.g. '31-day trailing mean: each point averages the 31 days ending on that date, so turning points appear about 15 days after they occur.' Publishing a centred line on a live dashboard either backdates knowledge or silently revises history as the future arrives.
+
+Q5. Every start month x window length: rising vs falling
+  Interpretation declared: the 12 start months are the first 12 month-starts of the series (Apr 2024 .. Mar 2025) — the series does not contain 12 later starts with full windows — and window lengths are in days. A straight line is fitted by least squares against calendar days from the start (missing days omitted, not compressed), and the sign of its slope is counted.
+  start 2024-04-01  slopes/day by window 7/14/28/56/91:    +676    +270     +69      +8     +17
+  start 2024-05-01  slopes/day by window 7/14/28/56/91:    +315     +25     +16     +21     +42
+  start 2024-06-01  slopes/day by window 7/14/28/56/91:   -1017    -194     -44     +33     +57
+  start 2024-07-01  slopes/day by window 7/14/28/56/91:    +982    +274    +105     +84     +83
+  start 2024-08-01  slopes/day by window 7/14/28/56/91:    -212     +84     +40     +74     +74
+  start 2024-09-01  slopes/day by window 7/14/28/56/91:     -60     +64     +89     +68    +124
+  start 2024-10-01  slopes/day by window 7/14/28/56/91:    +683    +233    +114     +67     +74
+  start 2024-11-01  slopes/day by window 7/14/28/56/91:    -722     -76     -18     +30     -19
+  start 2024-12-01  slopes/day by window 7/14/28/56/91:    -118      -0     +23     -11     -34
+  start 2025-01-01  slopes/day by window 7/14/28/56/91:    -230     -37     -23     -47     -52
+  start 2025-02-01  slopes/day by window 7/14/28/56/91:   -1571    -506    -146     -71     -53
+  start 2025-03-01  slopes/day by window 7/14/28/56/91:   -1207    -300    -141     -73     -31
+  Rising: 32 of 60 combinations. Falling: 28 of 60.
+  Why Tufte's Lie Factor cannot be computed here: LF = (effect shown)/(effect in the data) assumes there is a single effect in the data — one true change that the graphic may exaggerate or understate. A cherry-picked window has no such denominator: the 'effect' (the slope) is created by the choice of start and length itself, and on this unchanged series 32 choices say rising and 28 say falling, so there is no window-free effect to divide by. Any LF computed against a favoured window would just encode that favouritism. The honest substitute is disclosure of the choice set: state the window and start fixed in advance and why (Part E), show the full series with the window highlighted rather than cropped to it, and report the sensitivity — here, that a near-even split of defensible windows reverses the sign, so no short-window trend claim from this series should be made without its window attached.

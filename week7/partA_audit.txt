@@ -1,0 +1,121 @@
+Week 7 Task A audit — Mohammad Usman Ghani (DS_001)
+All data synthetic, generated for CDB601220; no real place or operator.
+Raw data (read-only): resolved via $DV_DATA_DIR / ./data / ../../source/week7/assignments/data
+Units: boardings != journeys (ratio ~1.30); never summed or co-plotted.
+
+regions.geojson: 24 features, codes D01..D24, unique=24
+
+== district_transit.csv (district register) ==
+  shape 25 rows x 13 cols; dtypes: code=str, district=str, population=int64, households=int64, area_km2=float64, lon=float64, lat=float64, income_pc_usd=int64, stops=int64, road_km=float64, boardings_annual=int64, fare_concession_pct=float64, vehicles_registered=int64
+  missing cells: none (absence is coded, not blank)
+  key code: 25 distinct, 0 duplicated values
+  exact duplicate rows: 0
+  code values as filed: ['D 20', 'D00', 'D01', 'D02', 'D03', 'D04', 'D05', 'D06', 'D07', 'D08', 'D09', 'D10', 'D11', 'D12', 'D14', 'D15', 'D16', 'D17', 'D18', 'D19', 'D21', 'D22', 'D23', 'D24', 'd13']
+  join to GeoJSON on code as filed: 22/24 features matched; unmatched register codes: ['D 20', 'D00', 'd13']
+  codes needing case/space repair: [('d13', 'D13'), ('D 20', 'D20')]
+  rows with no GeoJSON district: [{'code': 'D00', 'district': 'Qilabad Capital Territory', 'population': 2890000}]
+  population with extra row kept: 60,747,000; without: 57,857,000
+  boardings per resident as filed: min 0.0119, 3 districts under 1/year: [('D05', 14551), ('D15', 14668), ('D23', 20302)]
+  fare_concession_pct as filed: range 0.326-38.5; 4 values <= 1: [('D02', 0.327), ('D10', 0.326), ('D18', 0.361), ('D22', 0.426)]
+  road_km <= 0: [('D06', -1.0), ('D16', -1.0)]; usable 22/24
+  CLEAN register: 24 rows, one per code; GeoJSON matched 24/24
+  population 57,857,000; households 8,908,512; boardings_annual 873,564,130
+  boardings per 1,000 residents: 4,683-30,655, pooled 15,099 (denominator population range 468,000-10,966,000)
+  fare_concession_pct 20.9-42.6; road_km usable 22/24
+  r(boardings, population)=+0.945; r(rate per 1,000, population)=+0.249
+  top 3 by count ['D17', 'D09', 'D13']; top 3 by rate ['D12', 'D21', 'D09']; on both: ['D09']
+  5 most populous (D17, D09, D24, D13, D11): 12.6% of land, 59.9% of people
+  impossible-value scan: population/households/area/stops/vehicles all > 0: True; lon 66.4133-73.5282, lat 25.9456-35.0345 (degrees, never an area)
+
+== routes.csv (route table) ==
+  shape 36 rows x 12 cols; dtypes: route_id=str, mode=str, corridor=str, length_km=float64, stops=int64, fleet=int64, districts_served=str, boardings_annual=int64, punctuality_pct=float64, crowding_index=float64, cost_recovery_pct=float64, subsidy_pkr_per_trip=float64
+  missing cells: none (absence is coded, not blank)
+  key route_id: 36 distinct, 0 duplicated values
+  exact duplicate rows: 0
+  mode labels as filed (6): {'Bus': 22, 'Metro': 4, 'Ferry': 4, 'BRT': 3, 'brt': 2, 'Bus Rapid Transit': 1}
+  mode after repair (4): {'Bus': 22, 'BRT': 6, 'Metro': 4, 'Ferry': 4}
+  punctuality_pct > 100: [('R003', 999.0), ('R025', 999.0), ('R033', 999.0)]; usable 33/36, range 62.9-98.8
+  cost_recovery_pct == 0: ['R022', 'R033'] (all other values 8.4-66.3)
+  districts_served codes all in register: True (20 distinct); routes serving >1 district: 28/36, mean 2.56, max 4
+  overlap_factor(boardings by district served): true total 873,564,820, attributed to every district served 2,704,739,571 = 3.096x (28/36 routes in >1 district, exclusive=False) — a by-district filter must never be summed
+  route boardings summed once each: 873,564,820; register 873,564,130; difference 690 boardings (reported, not smoothed over)
+  crowding_index range 0.4-1.32 (>1 = over capacity: 12/36 routes); length/fleet/stops all > 0: True
+
+== ridership_daily.csv (daily control-room returns) ==
+  shape 2,159 rows x 7 cols; dtypes: date=str, mode=str, trips_scheduled=int64, trips_operated=int64, trips_on_time=int64, boardings=int64, delay_minutes=int64
+  missing cells: none (absence is coded, not blank)
+  exact duplicate rows: 23
+  modes as filed: {'Bus': 559, 'BRT': 544, 'Metro': 530, 'Ferry': 526}; rows are shuffled (not date-ordered: True)
+  date formats: ISO YYYY-MM-DD 1774 rows; DD/MM/YYYY 385 rows. A month-first parse would fail on 230 of the slash rows and silently accept 155 (137 as a different day, 18 where day=month)
+  exact re-submissions after date parsing (all values identical; only 23 are byte-identical as filed because some copies carry the other date format): 30 extra rows, modes ['Bus'], months ['2026-05'], boardings double-counted 18,595,879
+  impossible rows (trips_on_time > trips_operated): 7: [('2026-04-21', 'BRT', 2115, 2106), ('2026-09-20', 'BRT', 1520, 1503), ('2026-05-16', 'BRT', 1861, 1843), ('2025-06-14', 'Metro', 1224, 1214), ('2026-04-12', 'Ferry', 202, 199), ('2025-08-26', 'Metro', 1587, 1566), ('2026-01-23', 'Ferry', 295, 291)]
+  other impossible scans: operated>scheduled 0, negative boardings/delay 0, zero scheduled 0
+  reporting span 2025-04-01 -> 2026-09-30: 548 days x 4 modes = 2,192 slots; filed 2,129; never filed 63 ({'Metro': 18, 'BRT': 4, 'Bus': 19, 'Ferry': 22})
+    longest BRT gap: 1 days (2025-08-28 -> 2025-08-28)
+    longest Bus gap: 9 days (2026-09-22 -> 2026-09-30)
+    longest Ferry gap: 9 days (2026-09-22 -> 2026-09-30)
+    longest Metro gap: 14 days (2026-02-09 -> 2026-02-22)
+  slots filed from 2026-09-22: 18/36 ({'BRT': 9, 'Metro': 9}); last filed per mode: {'BRT': '2026-09-30', 'Bus': '2026-09-21', 'Ferry': '2026-09-21', 'Metro': '2026-09-30'}
+  boardings, 12 months to 2026-08-31: 845,531,940 = 96.8% of the register's 873,564,130; the missing 3.2% is the unfiled days (a finding, not smoothed over)
+  denominator range for punctuality: trips_operated 170-9,428 per mode-day; punctuality is always sum(on_time)/sum(operated), never a mean of %
+
+== fare_revenue.csv (published fare table; unit = journeys) ==
+  shape 288 rows x 5 cols; dtypes: month=str, mode=str, ticket_type=str, trips=int64, revenue_pkr=int64
+  missing cells: none (absence is coded, not blank)
+  exact duplicate rows: 0
+  months 2025-04..2026-09 (18), modes ['BRT', 'Bus', 'Ferry', 'Metro'], ticket types {'All tickets': 72, 'Daily': 72, 'Monthly': 72, 'Single': 72}
+  drilldown_check(trips): 216 part rows + 72 total rows; summing every row = 200.0% of the parts; parts reconcile with the published 'All tickets' total in every month-mode: True (worst disagreement 0)
+  drilldown_check(revenue_pkr): 216 part rows + 72 total rows; summing every row = 200.0% of the parts; parts reconcile with the published 'All tickets' total in every month-mode: True (worst disagreement 0)
+  CLEAN fare parts: 216 rows; journeys (18 months) 934,051,014; revenue 36,669,953,119 PKR; mean fare 39.3 PKR/journey
+  boardings (daily, all filed days) / journeys (fare parts) = 1.305 — about 1,300 boardings per 1,000 journeys; the units are never co-plotted
+  complete months 2025-04 -> 2026-08 (Sep 2026 excluded with the partial daily tail): journeys +12.1%, revenue +26.9%, mean fare 36.52 -> 41.32 PKR
+    Metro: journeys +99.5%, share 27.8% -> 49.4% of journeys, 58.8% of 2026-08 revenue; fare/journey 49.2 -> 49.2 PKR
+    BRT: journeys +8.3%, share 25.8% -> 24.9% of journeys, 22.9% of 2026-08 revenue; fare/journey 38.0 -> 38.0 PKR
+    Bus: journeys -39.1%, share 43.3% -> 23.5% of journeys, 14.8% of 2026-08 revenue; fare/journey 25.4 -> 26.1 PKR
+    Ferry: journeys -23.4%, share 3.2% -> 2.2% of journeys, 3.4% of 2026-08 revenue; fare/journey 65.7 -> 65.8 PKR
+  revenue counterfactual: 2026-08 journeys at 2025-04 mode fares = 2,221,986,744 PKR (+26.3% vs 2025-04) vs actual +26.9% — revenue outran journeys through mix toward Metro, not fare rises (within-mode fares are near-flat)
+
+== headline decomposition (Task D anchor) ==
+  network on-time 2025 Q2 78.87% -> 2026 Q2 80.60% (+1.73 pts); within -1.10 pts, mix +2.82 pts, reversal=True
+       rate_before  rate_after  delta  share_before  share_after  share_delta
+mode                                                                         
+BRT          88.09       87.24  -0.85         15.09        18.35         3.26
+Bus          74.24       73.14  -1.10         71.64        57.61       -14.03
+Ferry        80.97       79.78  -1.19          2.37         2.23        -0.14
+Metro        96.11       94.80  -1.31         10.90        21.81        10.91
+  (pooled counts, 7 impossible rows excluded from numerator and denominator; window = two complete quarters, declared on the screen)
+
+== channel plan for the Task D screen (channel_conflicts) ==
+  panels: ['kpi_headline', 'reversal_by_mode', 'map_rate', 'departure_mix', 'fare_shares']
+  channels_used: {'y': ['network_on_time_pct', 'on_time_pct', 'share_of_operated_departures_pct', 'mode'], 'x': ['quarter', 'share_of_journeys_or_revenue_pct'], 'hue': ['mode'], 'shape': ['mode'], 'lightness': ['boardings_per_1000_residents']}
+  conflicts: {}  ok=True
+  redundant (deliberate): {'mode': ['y', 'hue', 'shape']}
+  positional (reported, not flagged): {'y': ['network_on_time_pct', 'on_time_pct', 'share_of_operated_departures_pct', 'mode'], 'x': ['quarter', 'share_of_journeys_or_revenue_pct']}
+
+== palette check (cvd_report) ==
+  mode palette (Metro/BRT/Bus/Ferry): ['#0072B2', '#D55E00', '#009E73', '#CC79A7'] (Okabe-Ito series + 4th slot for Ferry)
+  vizlib.cvd_report(palette, 'deutan'):
+    Metro  #0072B2 -> #3B67B1
+    BRT    #D55E00 -> #9E8C00
+    Bus    #009E73 -> #8A8676
+    Ferry  #CC79A7 -> #9498A5
+    worst pair Bus/Ferry deltaE 7.5 (needs a second channel)
+  vizlib.cvd_report(palette, 'protan'):
+    Metro  #0072B2 -> #5375B5
+    BRT    #D55E00 -> #817100
+    Bus    #009E73 -> #9A9271
+    Ferry  #CC79A7 -> #808BA9
+    worst pair Metro/Ferry deltaE 9.5 (ok)
+  vizlib.cvd_report(palette, 'tritan'):
+    Metro  #0072B2 -> #008289
+    BRT    #D55E00 -> #EB4050
+    Bus    #009E73 -> #009E92
+    Ferry  #CC79A7 -> #D6788A
+    worst pair Metro/Bus deltaE 8.4 (ok)
+  worst pair, normal vision: BRT/Ferry deltaE 16.4 (clear)
+  The 4th (Ferry) slot drops the deutan margin into 'needs a second channel' territory, so every mode is ALSO direct-labelled and given its own marker shape (o/s/^/D) wherever identity matters; identity is never colour alone. Map lightness is a single-hue sequential (Blues), checked by class breaks printed on the figure.
+wrote clean/district_transit_clean.csv (24 rows)
+wrote clean/routes_clean.csv (36 rows)
+wrote clean/ridership_daily_clean.csv (2,129 rows)
+wrote clean/fare_revenue_clean.csv (216 rows)
+wrote partA_decisions.md

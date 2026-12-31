@@ -1,0 +1,57 @@
+Part A — design-matrix audit (Mohammad Usman Ghani, DS_001)
+Synthetic data generated for CDB601220; clinic_costs.csv, n=1400, missing cells=0, no rows dropped.
+
+Matrix 1: nine measured numerics + intercept + region (drop_first=True, East is reference)
+  shape 1400 x 13   rank 13   deficiency 0
+  cond(X)    2.5180e+06
+  cond(X'X)  6.3402e+12   (the square: what forming the normal equations sees)
+  digits of float64 consumed by cond(X): 6.4 of ~16
+  constant columns: ['intercept']
+  columns containing NaN: none (rows with any NaN: 0)
+  safe to form (X'X)^-1? yes
+  columns: ['intercept', 'age_years', 'bmi', 'severity_index', 'chronic_conditions', 'visits_year', 'days_inpatient', 'distance_km', 'insured', 'income_household_pkr', 'region=North', 'region=South', 'region=West']
+
+Matrix 2: the same with ALL FOUR region dummies (the dummy trap)
+  shape 1400 x 14   rank 13   deficiency 1
+  cond(X)    2.6962e+21
+  cond(X'X)  7.2696e+42   (the square: what forming the normal equations sees)
+  digits of float64 consumed by cond(X): 21.4 of ~16
+  constant columns: ['intercept']
+  columns containing NaN: none (rows with any NaN: 0)
+  safe to form (X'X)^-1? NO
+  columns: ['intercept', 'age_years', 'bmi', 'severity_index', 'chronic_conditions', 'visits_year', 'days_inpatient', 'distance_km', 'insured', 'income_household_pkr', 'region=East', 'region=North', 'region=South', 'region=West']
+
+Matrix 3: intercept + the three cost component columns
+  shape 1400 x 4   rank 4   deficiency 0
+  cond(X)    7.6847e+04
+  cond(X'X)  5.9055e+09   (the square: what forming the normal equations sees)
+  digits of float64 consumed by cond(X): 4.9 of ~16
+  constant columns: ['intercept']
+  columns containing NaN: none (rows with any NaN: 0)
+  safe to form (X'X)^-1? yes
+  columns: ['intercept', 'cost_outpatient_pkr', 'cost_inpatient_pkr', 'cost_pharmacy_pkr']
+
+Dependent set in Matrix 2 (SVD null space, mylib):
+  +1.000*intercept -1.000*region=East -1.000*region=North -1.000*region=South -1.000*region=West  =  0
+  i.e. intercept - region=East - region=North - region=South - region=West = 0
+  (reglib.dependent_sets agrees: ['+1.000*intercept -1.000*region=East -1.000*region=North -1.000*region=South -1.000*region=West  =  0'])
+
+What np.linalg.inv(X.T @ X) does on Matrix 2:
+  It does not raise. It returns a matrix whose largest entry is 3.909e+12, built by inverting a singular matrix whose smallest singular value is at rounding level (4.609e-15). The resulting coefficients reach max|beta| = 1.8372e+04 and fit their own training data at R^2 = -28.784707 — worse than predicting the mean. Nothing stopped this because inv() checks for an exactly zero pivot, not for rank deficiency: cond(X'X) here is 7.270e+42, so the 'inverse' is arithmetic noise with complete confidence. The audit (rank + condition number, reported before solving) is the only warning there is.
+  Note on reproducibility: the published checkpoint for Matrix 2 is cond(X) = 2.4535e21 and inv-route R^2 = -111.023525. On this machine cond(X) = 2.6962e+21 and R^2 = -28.784707. Both quantities are ratios involving a singular value of order 1e-15 — pure floating-point rounding — so their exact values are platform/BLAS noise, not data. The reproducible facts are rank 13 of 14, cond(X) > 1e21, and an inv-route fit far worse than the mean. See CHECKLIST.md.
+
+Why a pairwise check misses the trap:
+  edalib.twin_columns() on the intercept + four dummies: pairs=[] (no pairwise twins), dependent=[('region=East', 0.0), ('region=North', 0.0), ('region=South', 0.0), ('region=West', 0.0)].
+  Dummy-dummy correlations run -0.382 to -0.284 (about -0.33): no pair looks like a twin, because the dependency is four-way, and a correlation matrix cannot see it. (Flagged: the brief says twin_columns() will not find this; its pairwise `pairs` indeed does not, but its regression-based `dependent` check does flag each dummy, since each is 1 minus the other three. The SVD null space remains the check that names the exact combination.)
+
+Component columns (Matrix 3):
+  max |cost_outpatient + cost_inpatient + cost_pharmacy - annual_cost| over 1400 rows = 0.0 PKR.
+  R^2 of annual_cost_pkr on the three components = 1.0000000000 (coefficients [-0.  1.  1.  1.]). That is not a model; it is the answer, added up. Any one component alone is likewise a piece of the target, not a predictor of it (Part C prices the memo's version).
+
+Scale spread (needed in Part B):
+  sd(income_household_pkr) = 248,695.00 PKR (ddof=1)
+  sd(bmi)                  = 4.6900 kg/m^2 (ddof=1)
+  ratio sd(income)/sd(bmi) = 53,027x (the binary `insured`, sd=0.480, is narrower still)
+  One learning rate cannot serve axes 53,000x apart; Part B shows both failures and the one-line fix.
+
+Fix chosen for the dummy trap: drop_first=True (East reference), Matrix 1, used throughout Parts B-C. The alternatives — drop the intercept, or pinv with unidentified coefficients — are priced in Part B3 and the ridge bonus (Part F).

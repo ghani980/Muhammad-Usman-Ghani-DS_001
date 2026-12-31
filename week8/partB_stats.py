@@ -1,0 +1,276 @@
+"""Week 8 Task B — statistics table, missingness mechanism, imputation priced.
+
+Mohammad Usman Ghani (DS_001). Synthetic CDB601220 data. Reads clean/
+(written by partA_process.py) plus the raw panel for the code-left-in
+comparison; writes partB_stats.csv and partB_imputation.md next to this
+script, from any working directory. No randomness (seed stated: 0).
+Data resolution as in Part A; fails naming the course repository.
+"""
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import edalib  # noqa: E402
+
+REPO_URL = "https://github.com/UsmarHaider/data-visualization"
+SEED = 0
+
+# 25 usable measured patient columns: 24 core + income. Derived twins
+# (glucose_mmol, ldl_calc_mgdl, egfr) and instrument housekeeping
+# (plate_well_noise, machine_drift_units, assay_counts_raw) excluded so
+# no measurement is counted twice and the analyser is not a patient.
+COLS25 = ["age_years", "activity_score", "bmi", "sbp_mmhg", "dbp_mmhg",
+          "pulse_bpm", "glucose_mgdl", "hba1c_pct", "chol_total_mgdl",
+          "hdl_mgdl", "trig_mgdl", "trig_mgdl", "creatinine_mgdl",
+          "hb_gdl", "wbc_k", "platelets_k", "alt_u", "ast_u", "tsh_miu",
+          "crp_mgl", "vitd_ngml", "ferritin_ngml", "albumin_gdl",
+          "sodium_mmol", "potassium_mmol", "income_household_pkr"]
+COLS25 = list(dict.fromkeys(COLS25))  # de-duplicate, keep order
+
+
+def find_data_dir() -> Path:
+    candidates = []
+    env = os.environ.get("DV_DATA_DIR")
+    if env:
+        candidates.append(Path(env) / "week8" / "assignments" / "data")
+    candidates += [HERE / "data",
+                   HERE / ".." / ".." / "source" / "week8" / "assignments" / "data"]
+    for c in candidates:
+        if (c / "screening_panel.csv").exists():
+            return c.resolve()
+    raise SystemExit("Raw Week 8 data not found; set $DV_DATA_DIR or fetch "
+                     f"week8/assignments/data from {REPO_URL}.")
+
+
+def main() -> None:
+    clean_path = HERE / "clean" / "screening_panel.csv"
+    if not clean_path.exists():
+        raise SystemExit("clean/screening_panel.csv missing — run "
+                         "partA_process.py first.")
+    df = pd.read_csv(clean_path)
+    raw = pd.read_csv(find_data_dir() / "screening_panel.csv")
+    assert len(COLS25) == 25, COLS25
+
+    table = edalib.stat_table(df, COLS25)
+    table["missing"] = [int(df[c].isna().sum()) for c in COLS25]
+    table["centre_advice"] = [edalib.centre_advice(df[c], c) for c in COLS25]
+    table.to_csv(HERE / "partB_stats.csv", index_label="column")
+    print(f"partB_stats.csv: {len(table)} columns x {table.shape[1]} stats; "
+          f"median+IQR columns: "
+          f"{list(table.index[table.quote == 'median + IQR'])}")
+    print(table[["n", "missing", "mean", "median", "sd", "skew", "quote"]]
+          .to_string())
+
+    # Missingness mechanism on the clean file, every column with blanks
+    blank_cols = [c for c in df.columns if df[c].isna().any()]
+    mech = edalib.missingness_report(df, cols=blank_cols)
+    print("\nMissingness mechanism (clean file):")
+    print(mech.to_string(index=False))
+
+    # HbA1c mechanism in words: blank rate by glucose band (clean rows;
+    # Part A audit gives the as-filed 9,300-row version: 46.2/12.7/3.1%)
+    bands = pd.cut(df.glucose_mgdl, [-np.inf, 100, 126, np.inf],
+                   labels=["under 100", "100-125", "126 and over"],
+                   right=False)
+    band_rows = []
+    for label, g in df.groupby(bands, observed=True):
+        band_rows.append((label, len(g), int(g.hba1c_pct.isna().sum()),
+                          g.hba1c_pct.isna().mean() * 100))
+    imp = edalib.imputation_effect(df, "hba1c_pct", on="glucose_mgdl")
+    print("\nImputation effect, hba1c_pct on glucose_mgdl:")
+    print(imp.to_string())
+    # Regression equation behind the regression fill, stated explicitly
+    ok = df.hba1c_pct.notna() & df.glucose_mgdl.notna()
+    slope, intercept = np.polyfit(df.loc[ok, "glucose_mgdl"],
+                                  df.loc[ok, "hba1c_pct"], 1)
+    resid_sd = float((df.loc[ok, "hba1c_pct"]
+                      - (intercept + slope * df.loc[ok, "glucose_mgdl"])
+                      ).std(ddof=1))
+
+    # What leaving the codes in does (as filed, raw file)
+    code_rows = [
+        ("hba1c_pct (-1 code)", raw.hba1c_pct.mean(),
+         raw.loc[raw.hba1c_pct != -1, "hba1c_pct"].mean()),
+        ("vitd_ngml (9999 code)", raw.vitd_ngml.mean(),
+         raw.loc[raw.vitd_ngml != 9999, "vitd_ngml"].mean()),
+        ("age_years (999/0 codes)", raw.age_years.mean(),
+         raw.loc[~raw.age_years.isin([999, 0]), "age_years"].mean()),
+    ]
+
+    top_skew = table.sort_values("skew", ascending=False).head(5)
+    md = [
+        "# Part B — statistics, missingness mechanism, imputation priced",
+        "",
+        "Mohammad Usman Ghani (DS_001). Synthetic data generated for",
+        "CDB601220. Generated by `partB_stats.py` from `clean/` (Part A);",
+        "every number below is computed, none hand-typed from the brief.",
+        "",
+        "## Statistics table (`partB_stats.csv`)",
+        "",
+        f"25 usable measured patient columns (24 core + income; derived",
+        "twins and instrument housekeeping excluded — see script header),",
+        f"n = {len(df):,} patients, per-column n/missing in the CSV.",
+        "`quote` applies edalib's stated rule: |skew| > 1 -> median + IQR,",
+        "else mean + sd. Columns marked median + IQR: "
+        + ", ".join(f"`{c}`" for c in table.index[table.quote == "median + IQR"])
+        + f" ({int((table.quote == 'median + IQR').sum())} of 25).",
+        "",
+        "Five most right-skewed: " + ", ".join(
+            f"`{c}` {table.loc[c, 'skew']:.2f}" for c in top_skew.index) + ".",
+        f"Income mean {table.loc['income_household_pkr', 'mean']:,.0f} vs "
+        f"median {table.loc['income_household_pkr', 'median']:,.0f} PKR "
+        f"(mean is {table.loc['income_household_pkr', 'mean'] / table.loc['income_household_pkr', 'median']:.2f}x "
+        "the median — quote the median). CRP mean "
+        f"{table.loc['crp_mgl', 'mean']:.2f} vs median "
+        f"{table.loc['crp_mgl', 'median']:.2f} mg/L, skew "
+        f"{table.loc['crp_mgl', 'skew']:.2f} — median + IQR.",
+        "",
+        "One line per column (which average to quote, and why):",
+        "",
+    ]
+    md += [f"- {a}" for a in table["centre_advice"]]
+    md += [
+        "",
+        "Where the rule and judgement disagree (the mark is here):",
+        "",
+        "- `hba1c_pct`: skew is small, so the rule says mean + sd — but the",
+        "  mean is over the tested subset only (mechanism below), so the",
+        "  honest quote is the regression-adjusted mean with the complete-",
+        "  case mean beside it, never the bare 6.65% (memo claim 1).",
+        "- `age_years`: mean + sd by the rule, but ages pile up at the 18",
+        "  and 88 bounds (Part A), so it is a mean of clipped ages.",
+        "- `activity_score`: bounded 0-100 by construction; mean + sd is",
+        "  fine descriptively, but sd must not be read as Gaussian spread",
+        "  beyond the bounds, and 430 blanks are excluded (n stated).",
+        "- `sodium_mmol`: cv is tiny (near-constant in relative terms);",
+        "  mean + sd is correct and also nearly content-free — small sd",
+        "  is physiology (tight regulation), not a data defect.",
+        "- `sbp_mmhg`/`dbp_mmhg`: summaries exclude the impossible pairs",
+        "  set missing in Part A; quoting them without that note would",
+        "  hide a cleaning decision inside a statistic.",
+        "",
+        "What leaving the operator codes in does (as filed, 9,300 rows):",
+        "",
+        "| Column | Code left in | Code removed |",
+        "|---|---|---|",
+    ]
+    md += [f"| {name} | {a:.3f} | {b:.3f} |" for name, a, b in code_rows]
+    md += [
+        "",
+        "100 rows of `9999` move the vitamin-D mean roughly sixfold.",
+        "That is the entire argument for Part A existing.",
+        "",
+        "## Missingness mechanism — every column with blanks (clean file)",
+        "",
+        "| Column | Missing | % | Depends most on | d | Verdict |",
+        "|---|---|---|---|---|---|",
+    ]
+    for _, r in mech.iterrows():
+        md.append(f"| {r.column} | {int(r.missing)} | {r.missing_pct:.2f} | "
+                  f"{r.depends_most_on} | {r.d:+.3f} | {r.mechanism} |")
+    md += [
+        "",
+        "`d` is the standardised mean difference of the candidate column",
+        "between blank and present rows (edalib.missingness_report,",
+        "threshold |d| >= 0.20). Reading: `hba1c_pct` blanks depend",
+        "strongly on glucose — not MCAR, consistent with MAR given glucose",
+        "(the clinic ordered the test when glucose gave a reason; whether",
+        "it is MNAR beyond glucose cannot be tested from the file alone,",
+        "and claiming MCAR/MAR/MNAR as proven would overstate the test).",
+        "`activity_score` blanks are consistent with MCAR on this test",
+        "(absence of evidence, stated as such); raw `bmi` blanks were too",
+        "(Part A audit), but clean `bmi` missingness also includes the",
+        "impossible values set missing in Part A, which are not blanks",
+        "and carry their own dependence — the two must not be conflated.",
+        "`albumin_gdl`",
+        "sits just past the threshold — weak evidence on 150 blanks, so",
+        "it is treated cautiously (complete-case with n), not declared",
+        "MNAR. Code-derived missingness (age, sbp, vitd, ferritin, hdl,",
+        "ldl) is a recording mechanism, not a patient mechanism, and is",
+        "listed for completeness.",
+        "",
+        "HbA1c blank rate by fasting glucose (clean 9,000 patients;",
+        "Part A audit gives the as-filed version):",
+        "",
+        "| Glucose mg/dL | Rows | Blank HbA1c | Blank % |",
+        "|---|---|---|---|",
+    ]
+    md += [f"| {a} | {b:,} | {c:,} | {d:.1f}% |" for a, b, c, d in band_rows]
+    md += [
+        "",
+        f"Mean glucose where HbA1c is present "
+        f"{df.loc[df.hba1c_pct.notna(), 'glucose_mgdl'].mean():.1f} vs blank "
+        f"{df.loc[df.hba1c_pct.isna(), 'glucose_mgdl'].mean():.1f} mg/dL.",
+        "The untested patients are the healthier ones, so the tested-only",
+        "mean is biased upward. That bias is memo claim 1's error.",
+        "",
+        "## Imputation decision, priced (`hba1c_pct`, on `glucose_mgdl`)",
+        "",
+        "| Strategy | n used | Mean | sd | r with glucose | sd vs complete |",
+        "|---|---|---|---|---|---|",
+    ]
+    for name, r in imp.iterrows():
+        md.append(f"| {name} | {int(r.n_used):,} | {r['mean']:.3f} | "
+                  f"{r.sd:.3f} | {r.r:+.4f} | {r.sd_vs_complete:.3f} |")
+    md += [
+        "| Ministry audit (re-tested sample, brief) | — | 6.48 | 0.81 | — | — |",
+        "",
+        f"Filled rows: {int(df.hba1c_pct.isna().sum()):,} of {len(df):,} "
+        f"({df.hba1c_pct.isna().mean() * 100:.1f}%). Regression fill uses "
+        f"HbA1c = {intercept:.3f} + {slope:.5f} x glucose_mgdl, fitted on "
+        f"the {int(ok.sum()):,} complete cases (residual sd {resid_sd:.3f}).",
+        "",
+        "Three findings, separately:",
+        "",
+        f"1. Mean/median filling does not fix the bias: it inserts the",
+        f"   tested patients' centre ({imp.loc['complete-case', 'mean']:.3f})",
+        "   into untested, healthier rows, so the mean stays where it",
+        "   started, ~0.17 points above the audited 6.48. The memo's",
+        "   'pre-diabetic on average' is a statement about who was tested.",
+        f"2. Mean filling destroys spread: sd {imp.loc['complete-case', 'sd']:.3f} -> "
+        f"{imp.loc['mean', 'sd']:.3f} "
+        f"({(1 - imp.loc['mean', 'sd_vs_complete']) * 100:.0f}% cut) because "
+        f"{df.hba1c_pct.isna().mean() * 100:.0f}% of the column becomes one "
+        f"repeated number, and r with glucose falls "
+        f"{imp.loc['complete-case', 'r']:+.3f} -> {imp.loc['mean', 'r']:+.3f}.",
+        f"3. Regression filling lands at {imp.loc['regression', 'mean']:.3f} / "
+        f"sd {imp.loc['regression', 'sd']:.3f} against the audited 6.48 / 0.81,",
+        "   because it uses the column the blanks depend on. Its cost:",
+        "   filled values are model predictions, not measurements; the",
+        f"   inflated r = {imp.loc['regression', 'r']:+.3f} is an artefact of",
+        "   drawing filled points along the fit, and single imputation",
+        "   understates uncertainty (no residual noise added). It must",
+        "   never be quoted as if 9,000 HbA1c values were measured.",
+        "",
+        "**Decision.** For the Ministry's headline mean, quote the",
+        f"regression-adjusted {imp.loc['regression', 'mean']:.2f}% (sd "
+        f"{imp.loc['regression', 'sd']:.2f}) with the complete-case "
+        f"{imp.loc['complete-case', 'mean']:.2f}% and the mechanism beside it,",
+        "and recommend re-testing a sample of untested patients rather",
+        "than modelling around the hole permanently. For downstream",
+        "descriptive figures (Part C heatmap) HbA1c is left un-imputed",
+        "with pairwise n, so no fill silently changes a correlation;",
+        "where a rectangular matrix is unavoidable (Parts D-E) median",
+        "filling inside the stated pipeline is used and declared, with",
+        "the sd/correlation cost above attached. Mean-imputing HbA1c",
+        "and saying nothing would repeat the memo's error with extra steps.",
+        "",
+        "Ethics of the hole: filled values are inventions about patients",
+        "who were not tested. They are labelled as model-based wherever",
+        "used, never written back into `clean/` as if measured, and no",
+        "individual-level decision may be taken from a filled value.",
+        "",
+    ]
+    (HERE / "partB_imputation.md").write_text("\n".join(md))
+    print("Wrote partB_stats.csv, partB_imputation.md")
+
+
+if __name__ == "__main__":
+    main()

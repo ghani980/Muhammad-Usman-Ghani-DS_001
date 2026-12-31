@@ -1,0 +1,16 @@
+element,marks
+bars (height encodes total),51.0
+drop-shadow copies of bars,51.0
+legend colour patches,51.0
+legend text entries,51.0
+x tick labels (state abbreviations),51.0
+y tick labels,7.0
+vertical gridlines,51.0
+horizontal gridlines,7.0
+box-frame spines,4.0
+axis labels,2.0
+title,1.0
+TOTAL marks counted,327.0
+"data marks, strict (bar heights only)",51.0
+"data-ink ratio, strict",0.156
+data-ink ratio if state labels also count as data,0.312
